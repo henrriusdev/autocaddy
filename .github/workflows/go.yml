@@ -1,17 +1,19 @@
-# This workflow will build a golang project
+# GitHub Action to build, test, and release the Go project
 # For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-go
 
-name: Go
+name: Go Build & Release
 
 on:
   push:
     branches: [ "main" ]
+    # This is new: it also triggers when you push a tag like v1.0.0
+    tags: [ 'v*.*.*' ]
   pull_request:
     branches: [ "main" ]
 
 jobs:
-
-  build:
+  # Job 1: Build and Test (Runs on every push/PR to main)
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
@@ -23,3 +25,55 @@ jobs:
 
     - name: Build
       run: go build -v ./...
+    
+    - name: Test
+      run: go test -v ./...
+
+  # Job 2: Release (Runs ONLY when a new 'v*' tag is pushed)
+  release:
+    # This job only runs if:
+    # 1. The 'build-and-test' job succeeded
+    # 2. The trigger was a tag push (e.g., v1.0.1)
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    # We need to give the job permission to create a release and upload assets
+    permissions:
+      contents: write
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: '1.25'
+
+    - name: Build Cross-Platform Binaries
+      run: |
+        # Based on your go.mod, the output binary will be 'autocaddy'
+        # Build for Linux (amd64)
+        go build -v -o autocaddy-linux-amd64 ./...
+        
+        # Build for Windows (amd64)
+        GOOS=windows GOARCH=amd64 go build -v -o autocaddy-windows-amd64.exe ./...
+        
+        # Build for macOS (Intel)
+        GOOS=darwin GOARCH=amd64 go build -v -o autocaddy-macos-amd64 ./...
+
+        # Build for macOS (Apple Silicon)
+        GOOS=darwin GOARCH=arm64 go build -v -o autocaddy-macos-arm64 ./...
+
+    - name: Create GitHub Release
+      # This action creates a new release and uploads the files listed below
+      uses: softprops/action-gh-release@v2
+      with:
+        # The action will automatically use the tag name (e.g., "v1.0.1")
+        # and the commit messages since the last tag as the release notes.
+        files: |
+          autocaddy-linux-amd64
+          autocaddy-windows-amd64.exe
+          autocaddy-macos-amd64
+          autocaddy-macos-arm64
